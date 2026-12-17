@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import argparse
+from typing import Any
 from os import (
     path as os_path,
     getenv as os_getenv,
@@ -9,6 +10,13 @@ from os import (
 )
 from dotenv import load_dotenv
 from overrides import override
+
+TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
+"""Environment values (compared case-insensitively) that turn a flag on."""
+FALSE_VALUES = frozenset({"false", "0", "no", "off"})
+"""Environment values (compared case-insensitively) that turn a flag off."""
+FLAG_ACTIONS = (argparse.BooleanOptionalAction, "store_true", "store_false")
+"""Actions whose environment values are converted to booleans."""
 
 
 class ArgumentParser(argparse.ArgumentParser):
@@ -60,7 +68,9 @@ class ArgumentParser(argparse.ArgumentParser):
             **kwargs: Inherited from argparse.ArgumentParser.add_argument.\
                     Additionally, the keyword argument `env_var` is added.\
                     If `env_var` is set, the default value is tried to be read from\
-                    the environment variable with the given name.\
+                    the environment variable with the given name. A blank value\
+                    counts as not set. Flags and arguments taking several values\
+                    get their value converted like on the command line.\
 
         Returns:
             The original return value of argparse.ArgumentParser.add_argument.
@@ -70,10 +80,38 @@ class ArgumentParser(argparse.ArgumentParser):
         """
 
         if "env_var" in kwargs:
-            env_var = kwargs["env_var"]
-            del kwargs["env_var"]
-            kwargs["default"] = self.get_value_from_environment(
-                env_var,
-                kwargs["default"] if "default" in kwargs else None,
-            )
+            env_var = kwargs.pop("env_var")
+            env_value = self.get_value_from_environment(env_var, None)
+            if env_value is not None and env_value.strip():
+                kwargs["default"] = self._convert_env_value(env_var, env_value, kwargs)
         return super().add_argument(*args, **kwargs)
+
+    def _convert_env_value(self, env_var: str, env_value: str, kwargs: dict) -> Any:
+        """Converts an environment value the way the command line would.
+
+        Args:
+            env_var: The name of the environment variable.
+            env_value: Its value, which is not blank.
+            kwargs: The keyword arguments of the argument being added.
+
+        Returns:
+            For a flag, `True` or `False`. For an argument taking several values
+            (`nargs` of `+`, `*` or a number), the whitespace-separated items, each
+            converted with the argument's `type`. Otherwise the string itself, which
+            argparse converts with `type` like any string default.
+        """
+        if kwargs.get("action") in FLAG_ACTIONS:
+            value = env_value.strip().lower()
+            if value in TRUE_VALUES:
+                return True
+            if value in FALSE_VALUES:
+                return False
+            self.error(
+                f"environment variable {env_var}={env_value!r} is not a boolean, use "
+                f"one of: {', '.join(sorted(TRUE_VALUES | FALSE_VALUES))}"
+            )
+        nargs = kwargs.get("nargs")
+        if nargs in {"+", "*"} or isinstance(nargs, int):
+            convert = kwargs.get("type") or str
+            return [convert(item) for item in env_value.split()]
+        return env_value

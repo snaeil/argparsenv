@@ -61,6 +61,18 @@ python my_app.py
 python my_app.py
 ```
 
+### Typed values
+
+Values from the environment (or a `.env` file) are converted the way the command line converts them:
+
+| Kind of argument | Example value | Result |
+| --- | --- | --- |
+| several values (`nargs` of `+`, `*` or a number) | `MY_APP_DIMENSIONS="dep anx"` | `["dep", "anx"]`, each item converted with `type` |
+| flag (`BooleanOptionalAction`, `store_true`, `store_false`) | `MY_APP_VERBOSE=false` | `False`; accepted: `true/false`, `1/0`, `yes/no`, `on/off` in any case, anything else is an error |
+| single value | `MY_APP_DB_PORT=3307` | `"3307"`, converted with `type` like any default |
+
+A blank value (empty or only whitespace) counts as not set, so the default stays.
+
 ## Contributing
 
 Contributions are welcome!
